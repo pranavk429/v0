@@ -192,6 +192,25 @@ class TextureManager {
 
     this.texCache = new Map();
     this.mouthClosedTex = this._buildMouthClosedTex();
+    this.prewarm();
+  }
+
+  prewarm() {
+    const atlas = ns.ATLAS;
+    if (atlas && atlas.eyeMeta) {
+      for (let i = 0; i < atlas.eyeMeta.length; i++) {
+        const key = `eye_real_${i}`;
+        if (!this.texCache.has(key)) {
+          const tex = this._composeLoResToWindow((lctx) => {
+            lctx.putImageData(atlas.eyeTiles[i], 0, 0);
+          });
+          this.texCache.set(key, tex);
+        }
+      }
+    }
+    for (let q = 2; q <= 16; q += 2) {
+      this.getMouthOpenTexture(q / 16);
+    }
   }
 
   _uploadCompToTex() {
@@ -585,8 +604,8 @@ class TextureManager {
         lctx.fillRect(0, 0, w, h);
 
         // Upper photographic teeth & gums sliding up as mouth opens wide
-        const upperH = Math.round(13 - a * 5); // 13px -> 8px
-        lctx.drawImage(this.tileCanvas, 0, 14 - upperH, w, upperH, 0, 0, w, upperH);
+        const upperH = Math.round(15 - a * 6); // 15px -> 9px
+        lctx.drawImage(this.tileCanvas, 0, Math.max(0, 14 - upperH), w, upperH, 0, 0, w, upperH);
 
         // Lower photographic lip & teeth descending cleanly
         const lowerTop = Math.round(21 + a * 12); // 21..33

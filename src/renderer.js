@@ -42,7 +42,18 @@ void main() {
 }
 `;
 
-const QUAD_FS = `#version 300 es
+const QUAD_FAST_FS = `#version 300 es
+precision highp float;
+uniform sampler2D u_tex;
+in vec2 v_uv;
+out vec4 outColor;
+void main() {
+  // No gl_FragDepth write -> keeps Hardware Early-Z active on mobile/desktop GPUs!
+  outColor = texture(u_tex, v_uv);
+}
+`;
+
+const QUAD_DEPTH_FS = `#version 300 es
 precision highp float;
 uniform sampler2D u_tex;
 uniform float u_lumaDepth;
@@ -84,19 +95,27 @@ class TrailRenderer {
   constructor(gl) {
     this.gl = gl;
     this.lineProg = linkProgram(gl, LINE_VS, LINE_FS);
-    this.quadProg = linkProgram(gl, QUAD_VS, QUAD_FS);
+    this.quadFastProg = linkProgram(gl, QUAD_VS, QUAD_FAST_FS);
+    this.quadDepthProg = linkProgram(gl, QUAD_VS, QUAD_DEPTH_FS);
 
     this.lineLoc = {
       vp: gl.getUniformLocation(this.lineProg, 'u_vp'),
       color: gl.getUniformLocation(this.lineProg, 'u_color'),
     };
-    this.quadLoc = {
-      vp: gl.getUniformLocation(this.quadProg, 'u_vp'),
-      tl: gl.getUniformLocation(this.quadProg, 'u_tl'),
-      size: gl.getUniformLocation(this.quadProg, 'u_size'),
-      rot: gl.getUniformLocation(this.quadProg, 'u_rot'),
-      tex: gl.getUniformLocation(this.quadProg, 'u_tex'),
-      lumaDepth: gl.getUniformLocation(this.quadProg, 'u_lumaDepth'),
+    this.fastLoc = {
+      vp: gl.getUniformLocation(this.quadFastProg, 'u_vp'),
+      tl: gl.getUniformLocation(this.quadFastProg, 'u_tl'),
+      size: gl.getUniformLocation(this.quadFastProg, 'u_size'),
+      rot: gl.getUniformLocation(this.quadFastProg, 'u_rot'),
+      tex: gl.getUniformLocation(this.quadFastProg, 'u_tex'),
+    };
+    this.depthLoc = {
+      vp: gl.getUniformLocation(this.quadDepthProg, 'u_vp'),
+      tl: gl.getUniformLocation(this.quadDepthProg, 'u_tl'),
+      size: gl.getUniformLocation(this.quadDepthProg, 'u_size'),
+      rot: gl.getUniformLocation(this.quadDepthProg, 'u_rot'),
+      tex: gl.getUniformLocation(this.quadDepthProg, 'u_tex'),
+      lumaDepth: gl.getUniformLocation(this.quadDepthProg, 'u_lumaDepth'),
     };
 
     // Unit quad VAO (two triangles, UV 0..1)
@@ -198,25 +217,37 @@ class TrailRenderer {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.gridBuffer.subarray(0, floatCount));
     gl.drawArrays(gl.LINES, 0, floatCount / 3);
 
-    // 2. Draw all Media Player trail quads with depth buffer enabled
+    // 2. Draw all Media Player trail quads with depth buffer enabled:
+    // Fast Early-Z shader for eyes & MouthClosed (lumaDepth == 0), depth shader only for MouthOpen
     gl.enable(gl.DEPTH_TEST);
-    gl.useProgram(this.quadProg);
-    gl.uniformMatrix4fv(this.quadLoc.vp, false, vpMatrix);
-    gl.uniform1i(this.quadLoc.tex, 0);
     gl.bindVertexArray(this.quadVAO);
 
+    let activeProg = null;
+    let loc = this.fastLoc;
     let lastTex = null;
     gl.activeTexture(gl.TEXTURE0);
+
     for (let i = 0; i < drawList.length; i++) {
       const q = drawList[i];
+      const useDepth = q.lumaDepth > 0;
+      const targetProg = useDepth ? this.quadDepthProg : this.quadFastProg;
+      if (activeProg !== targetProg) {
+        activeProg = targetProg;
+        loc = useDepth ? this.depthLoc : this.fastLoc;
+        gl.useProgram(activeProg);
+        gl.uniformMatrix4fv(loc.vp, false, vpMatrix);
+        gl.uniform1i(loc.tex, 0);
+      }
       if (q.tex !== lastTex) {
         gl.bindTexture(gl.TEXTURE_2D, q.tex);
         lastTex = q.tex;
       }
-      gl.uniform3f(this.quadLoc.tl, q.x, q.yTop, q.z);
-      gl.uniform2f(this.quadLoc.size, q.w, q.h);
-      gl.uniform3f(this.quadLoc.rot, q.yaw || 0.0, q.pitch || 0.0, q.roll || 0.0);
-      gl.uniform1f(this.quadLoc.lumaDepth, q.lumaDepth || 0.0);
+      gl.uniform3f(loc.tl, q.x, q.yTop, q.z);
+      gl.uniform2f(loc.size, q.w, q.h);
+      gl.uniform3f(loc.rot, q.yaw || 0.0, q.pitch || 0.0, q.roll || 0.0);
+      if (useDepth) {
+        gl.uniform1f(loc.lumaDepth, q.lumaDepth);
+      }
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
 

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>v0 — Interactive 3D Media Player Trail</title>
   <meta name="description" content="Move your cursor — the entire 3D face, mouth &amp; Windows Media Player trail tracks you in real time." />
   <meta property="og:type" content="website" />
@@ -45,6 +45,8 @@
       display: block;
       image-rendering: pixelated;
       cursor: default;
+      touch-action: none;
+      -webkit-touch-callout: none;
     }
     #hud {
       position: fixed;
@@ -152,6 +154,23 @@
       display: block;
     }
     #x-link.hidden { display: none; }
+    @media (max-width: 600px) {
+      #hud {
+        left: 10px;
+        right: 10px;
+        bottom: max(10px, env(safe-area-inset-bottom));
+        min-width: 0;
+        padding: 4px 5px;
+      }
+      #hud .hud-meta {
+        font-size: 9.5px;
+      }
+      #x-link {
+        top: max(10px, env(safe-area-inset-top));
+        right: 10px;
+        bottom: auto;
+      }
+    }
   </style>
 </head>
 <body>
@@ -176,7 +195,7 @@
       <button class="win-btn" id="btn-reset">Reset</button>
     </div>
     <div class="hud-meta">
-      <span>Move cursor: entity &amp; mouth chase cursor</span>
+      <span>Move / drag: entity chases you</span>
       <span>F: fullscreen · H: hide</span>
     </div>
   </div>

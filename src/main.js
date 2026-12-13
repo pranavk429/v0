@@ -67,8 +67,25 @@ if (reducedMotion) {
   btnPlay.textContent = 'Play';
 }
 
+let rafPending = false;
+function scheduleRaf() {
+  if (!rafPending && state.playing) {
+    rafPending = true;
+    requestAnimationFrame(rafLoop);
+  }
+}
+
+function getLiveParams() {
+  const isCompact = window.innerWidth < 768 || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+  if (isCompact) {
+    return { ...DEFAULT_PARAMS, trailCount: 34, dzTrail: 0.038, dtSlice: 0.028 };
+  }
+  return { ...DEFAULT_PARAMS, trailCount: 48, dzTrail: 0.030, dtSlice: 0.024 };
+}
+
 function resizeCanvasToViewport() {
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const maxDpr = window.innerWidth < 768 ? 1.5 : 1.75;
+  const dpr = Math.min(maxDpr, window.devicePixelRatio || 1);
   const w = Math.max(1, Math.round(window.innerWidth * dpr));
   const h = Math.max(1, Math.round(window.innerHeight * dpr));
   if (canvas.width !== w || canvas.height !== h) {
@@ -390,7 +407,7 @@ function renderAnalytic(t, params) {
   renderer.render(vp, t, params, buildDrawListFromSnapshots(snaps, params));
 }
 
-function renderLive(t, params) {
+function renderLive(t, params = getLiveParams()) {
   const N = Math.round(params.trailCount);
   const snaps = new Array(N);
   for (let k = 0; k < N; k++) {
@@ -426,9 +443,9 @@ window.renderAt = function (seconds, paramOverrides = {}) {
 };
 
 function rafLoop(ts) {
+  rafPending = false;
   if (!state.playing) {
     state.lastTs = null;
-    requestAnimationFrame(rafLoop);
     return;
   }
 
@@ -436,6 +453,7 @@ function rafLoop(ts) {
   const dt = Math.min(0.05, Math.max(0.0005, (ts - state.lastTs) / 1000));
   state.lastTs = ts;
 
+  const liveParams = getLiveParams();
   const c = state.cursor;
   [c.gazeX, c.gazeVX] = stepSpring(c.gazeX, c.gazeVX, c.targetX, 20.0, dt);
   [c.gazeY, c.gazeVY] = stepSpring(c.gazeY, c.gazeVY, c.targetY, 20.0, dt);
@@ -454,16 +472,16 @@ function rafLoop(ts) {
     headY: c.headY,
     weight: c.weight,
   });
-  const maxAge = DEFAULT_PARAMS.trailCount * DEFAULT_PARAMS.dtSlice + 0.25;
+  const maxAge = liveParams.trailCount * liveParams.dtSlice + 0.25;
   while (state.cursorLog.length > 2 && state.liveClock - state.cursorLog[state.cursorLog.length - 1].clock > maxAge) {
     state.cursorLog.pop();
   }
 
   scrub.value = state.time.toFixed(2);
   timeLabel.textContent = `${state.time.toFixed(2)}s`;
-  renderLive(state.time, DEFAULT_PARAMS);
+  renderLive(state.time, liveParams);
 
-  requestAnimationFrame(rafLoop);
+  scheduleRaf();
 }
 
 // UI & Controls (frozen completely when paused!)
@@ -471,9 +489,11 @@ btnPlay.addEventListener('click', () => {
   state.playing = !state.playing;
   btnPlay.textContent = state.playing ? 'Pause' : 'Play';
   state.lastTs = null;
-  if (!state.playing) {
-    // Freeze cleanly on the exact current frame (no further interaction until resumed)
-    renderLive(state.time, DEFAULT_PARAMS);
+  if (state.playing) {
+    scheduleRaf();
+  } else {
+    // Freeze cleanly on the exact current frame (zero idle GPU work when paused)
+    renderLive(state.time);
   }
 });
 
@@ -484,7 +504,7 @@ btnPrev.addEventListener('click', () => {
   state.time = (state.time - 0.02 + 1.68) % 1.68;
   scrub.value = state.time.toFixed(2);
   timeLabel.textContent = `${state.time.toFixed(2)}s`;
-  renderLive(state.time, DEFAULT_PARAMS);
+  renderLive(state.time);
 });
 
 btnNext.addEventListener('click', () => {
@@ -494,7 +514,7 @@ btnNext.addEventListener('click', () => {
   state.time = (state.time + 0.02) % 1.68;
   scrub.value = state.time.toFixed(2);
   timeLabel.textContent = `${state.time.toFixed(2)}s`;
-  renderLive(state.time, DEFAULT_PARAMS);
+  renderLive(state.time);
 });
 
 scrub.addEventListener('input', () => {
@@ -503,7 +523,7 @@ scrub.addEventListener('input', () => {
   btnPlay.textContent = 'Play';
   state.time = parseFloat(scrub.value);
   timeLabel.textContent = `${state.time.toFixed(2)}s`;
-  renderLive(state.time, DEFAULT_PARAMS);
+  renderLive(state.time);
 });
 
 btnReset.addEventListener('click', () => {
@@ -521,7 +541,8 @@ btnReset.addEventListener('click', () => {
     state.playing = !reducedMotion;
     btnPlay.textContent = state.playing ? 'Pause' : 'Play';
   }
-  renderLive(state.time, DEFAULT_PARAMS);
+  renderLive(state.time);
+  scheduleRaf();
 });
 
 btnHide.addEventListener('click', () => hud.classList.toggle('hidden'));
@@ -535,14 +556,17 @@ function toggleFullscreen() {
 }
 btnFs.addEventListener('click', toggleFullscreen);
 
-window.addEventListener('pointermove', (e) => {
+function updatePointerTarget(clientX, clientY) {
   if (!state.playing) return; // Do not interact while paused!
-  const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
-  const ny = -((e.clientY / Math.max(1, window.innerHeight)) * 2 - 1);
+  const nx = (clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+  const ny = -((clientY / Math.max(1, window.innerHeight)) * 2 - 1);
   state.cursor.targetX = Math.max(-1, Math.min(1, nx));
   state.cursor.targetY = Math.max(-1, Math.min(1, ny));
   state.cursor.targetWeight = 1.0;
-});
+}
+
+window.addEventListener('pointermove', (e) => updatePointerTarget(e.clientX, e.clientY));
+canvas.addEventListener('pointerdown', (e) => updatePointerTarget(e.clientX, e.clientY));
 
 document.addEventListener('pointerleave', () => {
   if (!state.playing) return;
@@ -551,7 +575,7 @@ document.addEventListener('pointerleave', () => {
 
 window.addEventListener('resize', () => {
   resizeCanvasToViewport();
-  renderLive(state.time, DEFAULT_PARAMS);
+  renderLive(state.time);
 });
 
 window.addEventListener('keydown', (e) => {
@@ -572,6 +596,6 @@ window.addEventListener('keydown', (e) => {
 });
 
 resizeCanvasToViewport();
-renderLive(0, DEFAULT_PARAMS);
-requestAnimationFrame(rafLoop);
+renderLive(0);
+scheduleRaf();
 })(window.V0 = window.V0 || {});

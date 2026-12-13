@@ -232,11 +232,23 @@ function buildViewProjMatrix(params, orbitYawDeg = 0, orbitPitchDeg = 0, aspect 
   const near = 0.05;
   const far = 50.0;
 
-  // Perspective matrix (scales horizontal FOV by 1/aspect for full-screen widescreen!)
+  // Perspective matrix:
+  // - Landscape / square (aspect >= 1): match vertical FOV and widen horizontal FOV naturally
+  // - Portrait mobile (aspect < 1): preserve horizontal FOV (+ padding) so eyes & mouth never clip off-screen
   const nf = 1.0 / (near - far);
+  const safeAspect = Math.max(0.25, aspect);
+  let scaleX, scaleY;
+  if (safeAspect < 1.0) {
+    const mobileScale = Math.max(0.75, 0.72 + 0.16 * safeAspect);
+    scaleX = f * mobileScale;
+    scaleY = f * mobileScale * safeAspect;
+  } else {
+    scaleX = f / safeAspect;
+    scaleY = f;
+  }
   const P = [
-    f / Math.max(0.25, aspect), 0, 0, 0,
-    0, f, 0, 0,
+    scaleX, 0, 0, 0,
+    0, scaleY, 0, 0,
     0, 0, (far + near) * nf, -1,
     0, 0, 2 * far * near * nf, 0,
   ];
