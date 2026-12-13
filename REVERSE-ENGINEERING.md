@@ -66,8 +66,8 @@
 
 - **3D History Trail (`t - k*dt`)**: Each slice `k = 0..63` evaluates the window's past state at `t - k * 0.02 s` and offsets its depth by `+k * dzTrail`, reproducing the curved ribbon trails, variable slice spacing during rapid lateral sweeps, and gaze history along the eye trails.
 - **Luma-to-Depth Displacement (`gl_FragDepth`)**: To reproduce the `f=21..22` interpenetration where `MouthOpen`'s bright teeth & lips occlude `MouthClosed` while `MouthClosed` shows through `MouthOpen`'s dark mouth interior (without exposing the blue grid behind), the fragment shader adds `u_lumaDepth * (1.0 - luma)` to `gl_FragDepth`.
-- **Procedural Offline Textures (`src/textures.js`)**: Instead of shipping cropped video frames, the Windows 95 Media Player chrome (`256×256`) and organic `144×108 -> 48×36` downsampled Eye (gaze-parameterized, with iris stroma fibers, limbus shadow, upper-lid fold, and sclera shading) and Mouth (rounded curved enamel teeth, gum shading, wet lip speculars) textures are generated procedurally on offscreen software 2D canvases (`willReadFrequently: true`) and sampled with `gl.NEAREST`.
-- **Full-Entity Cursor Tracking & Optimized Movement (`src/main.js`, `src/renderer.js`)**: Playback runs continuously (mouth talks on its `0.84 s` cycle and widescreen `12`-cell corridor grid glides at `1.9938 units/s`) while cursor movement alone (`pointermove`, no click required) drives both eyes' gaze, eye window positions, full `64`-slice mouth rotation & trail chase (`u_rot`), and subtle camera parallax. Eye gaze uses critically-damped springs (`stepSpring`, `stiffness = 20.0`) while head/mouth tracking uses a heavier critically-damped spring (`stiffness = 9.5`) with `Math.tanh` corner soft saturation and binary-search `cursorLog` linear interpolation (`sampleCursorAt`) across slices.
+- **Extracted Synchronous Photographic Atlas & Chrome Compositing (`src/atlas.js`, `src/textures.js`)**: Generated the Windows 95 Media Player chrome (`256×256`) procedurally on offscreen software 2D canvases (`willReadFrequently: true`) and composited `32` perspective-rectified `48×36` human eye gaze tiles + photographic `MouthClosed`/`MouthOpen` plates extracted strictly from train frames (`0..66`), packed as synchronous 256-color indexed sprites (`src/atlas.js`) so `file://`, `https://`, and headless SHA256 replay run deterministically without async CORS issues.
+- **Full-Entity Cursor Tracking, Asynchronous Wobble & Optimizations (`src/main.js`, `src/renderer.js`)**: Playback runs continuously (mouth talks on its `0.84 s` cycle and widescreen `12`-cell corridor grid glides at `1.9938 units/s`) while cursor movement alone (`pointermove`, no click required) drives both eyes' gaze, eye window positions, full `64`-slice mouth rotation (`u_rot`), and subtle camera parallax via critically-damped springs (`stiffness = 20.0` gaze / `9.5` head+mouth), `Math.tanh` corner soft saturation, and binary-search `cursorLog` interpolation (`sampleCursorAt`). Live rendering layers independent asynchronous position/scale/3D-roll eye wobble (`u_rot.z`) and multi-frequency saccade jitter on top of cursor follow.
 - **Strict Pause Freeze & Rendering Optimizations**: When paused (`!state.playing`), `rafLoop`, `pointermove`, and `pointerleave` ignore pointer updates so the paused pose remains strictly frozen. The WebGL2 renderer (`src/renderer.js`) reuses a pre-allocated `Float32Array` `gridBuffer` updated via `gl.bufferSubData` and deduplicates redundant texture binds via `lastTex`.
 
 ---
@@ -76,17 +76,17 @@
 
 ### Quantitative Browser Evaluation (`vre.py compare`, 1200×1200 DPR 1, offline Chromium)
 - **Train Split (`--limit 12`, `id = 0..66`)**:
-  - `rgb = 0.1487`, `edge = 0.0216`, `temporal = 0.0903`, **`loss = 0.2046`**
+  - `rgb = 0.1402`, `edge = 0.0220`, `temporal = 0.0913`, **`loss = 0.1968`**
   - Deterministic reverse-replay check passed (`0` JS/network errors).
 - **Unseen Holdout Split (`--holdout`, `n = 6`, `id = 67, 71, 74, 77, 80, 83`)**:
-  - `rgb = 0.1403`, `edge = 0.0223`, `temporal = 0.0700`, **`loss = 0.1865`**
+  - `rgb = 0.1343`, `edge = 0.0226`, `temporal = 0.0717`, **`loss = 0.1814`**
   - Deterministic reverse-replay check passed (`0` JS/network errors).
-- **Interactive Widescreen & Pause Verification (`file://`, `1600×900` Playwright)**:
-  - Continuous cursor tracking (`TL` vs `BR`): full-frame MAE = `39.0321`, mouth-band MAE = `33.7130`, widescreen wireframe edges spanning both `x < 400` (`left_white = 2704`) and `x > 1200` (`right_white = 17126`).
-  - Strict pause freeze (`Space` pause at `1.57s`, aggressive cursor sweeps across corners): pixel MAE = `0.000000` (`max_diff = 0`, `#time-label` stayed `'1.57s'`).
-  - Unpause (`Space`): resumed cleanly with live tracking (`resume_diff = 38.5148`, `0` errors).
+- **Interactive Widescreen, Wobble & Pause Verification (`file://`, `1600×900` Playwright)**:
+  - Continuous cursor tracking (`TL` vs `BR`): full-frame MAE = `46.4044`.
+  - Continuous eye/gaze wobble while cursor held stationary (`250 ms -> +140 ms`): MAE = `32.4381`.
+  - Strict pause freeze (`Space` pause at `0.49s`, cursor sweeps across corners): pixel MAE = `0.000000` (`#time-label` stayed `'0.49s'`, `0` errors).
 
 ### Unresolved Differences / Limitations
-1. **Procedural Eye & Mouth Imagery vs. Photographic Source**: Because the rebuild synthesizes `48×36` procedural eye/mouth textures rather than embedding raw video frames, fine photographic texture differences (exact eyelid shading, skin pores, and tooth curvature) account for the bulk of the ~`0.14` RGB MAE inside the face silhouette.
+1. **Discrete 32-Tile Eye Gaze Atlas vs. Continuous Muscle Deformation**: Using `32` extracted `48×36` eye poses matches the photographic iris/sclera/lid appearance closely (`holdout rgb = 0.1343`), with slight quantization differences across unseen intermediate expressions and partial `MouthOpen` inter-slice angles.
 2. **Grid Duplicate Frame at `f=43`**: The continuous WebGL simulation advances the background grid smoothly at constant speed (`1.9938 units/s`), rather than replicating the source video's single duplicate grid frame at `f=43`.
 3. **Unobserved Right Wall**: The right corridor wall is outside the source camera frustum on all frames and was inferred symmetrically (`6` cells wide) for interactive camera orbiting.

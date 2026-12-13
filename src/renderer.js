@@ -23,15 +23,17 @@ layout(location = 0) in vec2 a_uv;
 uniform mat4 u_vp;
 uniform vec3 u_tl;     // Top-left 3D corner (X, Y_top, Z)
 uniform vec2 u_size;   // (W, H) in world units
-uniform vec2 u_rot;    // (yawRad, pitchRad) local 3D rotation around quad center
+uniform vec3 u_rot;    // (yawRad, pitchRad, rollRad) local 3D rotation around quad center
 out vec2 v_uv;
 out vec4 v_clip;
 void main() {
   vec3 center = vec3(u_tl.x + 0.5 * u_size.x, u_tl.y - 0.5 * u_size.y, u_tl.z);
   vec3 local = vec3((a_uv.x - 0.5) * u_size.x, (0.5 - a_uv.y) * u_size.y, 0.0);
-  // Pitch around X, then Yaw around Y so the quad turns physically in 3D toward the cursor
+  // Roll around Z, Pitch around X, then Yaw around Y
+  float cr = cos(u_rot.z), sr = sin(u_rot.z);
+  vec3 rr = vec3(local.x * cr - local.y * sr, local.x * sr + local.y * cr, local.z);
   float cp = cos(u_rot.y), sp = sin(u_rot.y);
-  vec3 rp = vec3(local.x, local.y * cp - local.z * sp, local.y * sp + local.z * cp);
+  vec3 rp = vec3(rr.x, rr.y * cp - rr.z * sp, rr.y * sp + rr.z * cp);
   float cy = cos(u_rot.x), sy = sin(u_rot.x);
   vec3 ry = vec3(rp.x * cy + rp.z * sy, rp.y, -rp.x * sy + rp.z * cy);
   v_uv = a_uv;
@@ -213,7 +215,7 @@ class TrailRenderer {
       }
       gl.uniform3f(this.quadLoc.tl, q.x, q.yTop, q.z);
       gl.uniform2f(this.quadLoc.size, q.w, q.h);
-      gl.uniform2f(this.quadLoc.rot, q.yaw || 0.0, q.pitch || 0.0);
+      gl.uniform3f(this.quadLoc.rot, q.yaw || 0.0, q.pitch || 0.0, q.roll || 0.0);
       gl.uniform1f(this.quadLoc.lumaDepth, q.lumaDepth || 0.0);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }

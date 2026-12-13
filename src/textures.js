@@ -176,8 +176,12 @@ class TextureManager {
     this.low.width = LO_W;
     this.low.height = LO_H;
     this.lowCtx = this.low.getContext('2d', { willReadFrequently: true });
-    this.lowCtx.imageSmoothingEnabled = true;
-    this.lowCtx.imageSmoothingQuality = 'high';
+    this.lowCtx.imageSmoothingEnabled = false;
+
+    this.tileCanvas = document.createElement('canvas');
+    this.tileCanvas.width = LO_W;
+    this.tileCanvas.height = LO_H;
+    this.tileCtx = this.tileCanvas.getContext('2d', { willReadFrequently: true });
 
     // Composition canvas 256x256
     this.comp = document.createElement('canvas');
@@ -222,7 +226,45 @@ class TextureManager {
     return this._uploadCompToTex();
   }
 
-  getEyeTexture(gazeX, gazeY) {
+  _composeLoResToWindow(drawLoResFn) {
+    const lctx = this.lowCtx;
+    lctx.clearRect(0, 0, LO_W, LO_H);
+    drawLoResFn(lctx, LO_W, LO_H);
+
+    const ctx = this.compCtx;
+    ctx.drawImage(this.chrome, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(this.low, VP_X, VP_Y, VP_W, VP_H);
+    return this._uploadCompToTex();
+  }
+
+  getEyeTexture(gazeX, gazeY, side = 'R') {
+    const atlas = ns.ATLAS;
+    if (atlas && atlas.eyeTiles && atlas.eyeTiles.length) {
+      const gx = Math.max(-1, Math.min(1, gazeX));
+      const gy = Math.max(-1, Math.min(1, gazeY));
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < atlas.eyeMeta.length; i++) {
+        const [tx, ty, ts] = atlas.eyeMeta[i];
+        const dx = gx - tx;
+        const dy = gy - ty;
+        const sidePen = ts === side ? 0.0 : 0.012;
+        const d = dx * dx + dy * dy + sidePen;
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      const key = `eye_real_${bestIdx}`;
+      if (this.texCache.has(key)) return this.texCache.get(key);
+      const tex = this._composeLoResToWindow((lctx) => {
+        lctx.putImageData(atlas.eyeTiles[bestIdx], 0, 0);
+      });
+      this.texCache.set(key, tex);
+      return tex;
+    }
+
     const qx = Math.round(Math.max(-1, Math.min(1, gazeX)) * 12);
     const qy = Math.round(Math.max(-1, Math.min(1, gazeY)) * 8);
     const key = `eye_${qx}_${qy}`;
@@ -452,6 +494,12 @@ class TextureManager {
   }
 
   _buildMouthClosedTex() {
+    const atlas = ns.ATLAS;
+    if (atlas && atlas.mouthTiles && atlas.mouthTiles[0]) {
+      return this._composeLoResToWindow((lctx) => {
+        lctx.putImageData(atlas.mouthTiles[0], 0, 0);
+      });
+    }
     return this._composeIntoWindow((ctx, w, h) => {
       // 1. Deep dark oral cavity & gum backdrop
       const gumGrad = ctx.createLinearGradient(0, 0, 0, h * 0.65);
@@ -529,6 +577,40 @@ class TextureManager {
     if (this.texCache.has(key)) return this.texCache.get(key);
 
     const a = q / 16;
+    const atlas = ns.ATLAS;
+    if (atlas && atlas.mouthTiles && atlas.mouthTiles[1]) {
+      this.tileCtx.putImageData(atlas.mouthTiles[1], 0, 0);
+      const tex = this._composeLoResToWindow((lctx, w, h) => {
+        lctx.fillStyle = '#000000';
+        lctx.fillRect(0, 0, w, h);
+
+        // Upper photographic teeth & gums sliding up as mouth opens wide
+        const upperH = Math.round(13 - a * 5); // 13px -> 8px
+        lctx.drawImage(this.tileCanvas, 0, 14 - upperH, w, upperH, 0, 0, w, upperH);
+
+        // Lower photographic lip & teeth descending cleanly
+        const lowerTop = Math.round(21 + a * 12); // 21..33
+        const lowerH = Math.max(3, h - lowerTop);
+        lctx.drawImage(this.tileCanvas, 0, 21, w, Math.min(15, lowerH), 0, lowerTop, w, lowerH);
+
+        // Subtle curved cheek shadow edges framing black cavity
+        const cw = a > 0.65 ? 3 : 5;
+        const gL = lctx.createLinearGradient(0, 0, cw, 0);
+        gL.addColorStop(0, '#7c2e24');
+        gL.addColorStop(1, 'rgba(0,0,0,0)');
+        lctx.fillStyle = gL;
+        lctx.fillRect(0, upperH, cw, Math.max(0, lowerTop - upperH));
+
+        const gR = lctx.createLinearGradient(w, 0, w - cw, 0);
+        gR.addColorStop(0, '#853227');
+        gR.addColorStop(1, 'rgba(0,0,0,0)');
+        lctx.fillStyle = gR;
+        lctx.fillRect(w - cw, upperH, cw, Math.max(0, lowerTop - upperH));
+      });
+      this.texCache.set(key, tex);
+      return tex;
+    }
+
     const tex = this._composeIntoWindow((ctx, w, h) => {
       // 1. Pure black mouth interior (luma = 0 for luma-depth shader!)
       ctx.fillStyle = '#000000';

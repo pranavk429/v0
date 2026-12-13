@@ -107,18 +107,68 @@ function turnQuadAroundFace(tlX, tlYTop, tlZ, w, h, yawRad, pitchRad, shiftX, sh
   };
 }
 
-function computeEntitySnapshot(t, params, gazeX, gazeY, headX, headY, cursorW) {
+function computeEntitySnapshot(t, params, gazeX, gazeY, headX, headY, cursorW, liveClock = null) {
   const baseEyes = evalEyesAt(t, params);
   const mouth = evalMouthAt(t, params);
 
+  // Subtle independent madman wobble active in live interactive mode (skipped in deterministic renderAt)
+  let wobXL = 0, wobYL = 0, wobZL = 0, rollL = 0, scL = 1;
+  let wobXR = 0, wobYR = 0, wobZR = 0, rollR = 0, scR = 1;
+  let wobRollM = 0;
+  let jitGXL = 0, jitGYL = 0, jitGXR = 0, jitGYR = 0;
+
+  if (liveClock !== null) {
+    const wt = liveClock;
+    wobXL = 0.013 * Math.sin(10.7 * wt) + 0.007 * Math.cos(18.3 * wt);
+    wobYL = 0.014 * Math.cos(9.1 * wt) + 0.008 * Math.sin(16.1 * wt);
+    wobZL = 0.013 * Math.sin(7.3 * wt);
+    rollL = 0.068 * Math.sin(8.2 * wt) + 0.035 * Math.cos(14.5 * wt);
+    scL = 1.0 + 0.045 * Math.sin(9.8 * wt + 0.5);
+
+    wobXR = 0.013 * Math.sin(9.9 * wt + 1.8) + 0.007 * Math.cos(17.1 * wt);
+    wobYR = 0.014 * Math.cos(8.4 * wt + 2.4) + 0.008 * Math.sin(14.8 * wt);
+    wobZR = 0.013 * Math.cos(6.9 * wt);
+    rollR = 0.068 * Math.sin(7.6 * wt + 1.9) + 0.035 * Math.sin(13.4 * wt);
+    scR = 1.0 + 0.045 * Math.cos(9.1 * wt + 1.3);
+
+    wobRollM = 0.032 * Math.sin(7.5 * wt) + 0.015 * Math.cos(12.2 * wt);
+
+    const dartL = Math.pow(Math.sin(wt * 2.6), 7) * 0.28;
+    const dartR = Math.pow(Math.sin(wt * 2.9 + 1.2), 7) * 0.28;
+    jitGXL = 0.17 * Math.sin(9.4 * wt) + 0.09 * Math.cos(16.7 * wt) + dartL;
+    jitGYL = 0.14 * Math.cos(8.1 * wt) + 0.08 * Math.sin(14.3 * wt);
+    jitGXR = 0.17 * Math.sin(8.7 * wt + 1.4) + 0.09 * Math.cos(15.3 * wt) + dartR;
+    jitGYR = 0.14 * Math.cos(8.9 * wt + 2.2) + 0.08 * Math.sin(13.9 * wt);
+  }
+
   if (cursorW <= 1e-5) {
     return {
-      left: { ...baseEyes.left, yaw: 0, pitch: 0 },
-      right: { ...baseEyes.right, yaw: 0, pitch: 0 },
+      left: {
+        ...baseEyes.left,
+        x: baseEyes.left.x + wobXL,
+        yTop: baseEyes.left.yTop + wobYL,
+        z: baseEyes.left.z + wobZL,
+        w: baseEyes.left.w * scL,
+        h: baseEyes.left.h * scL,
+        gazeX: Math.max(-1, Math.min(1, baseEyes.left.gazeX + jitGXL * 0.5)),
+        gazeY: Math.max(-1, Math.min(1, baseEyes.left.gazeY + jitGYL * 0.5)),
+        yaw: 0, pitch: 0, roll: rollL,
+      },
+      right: {
+        ...baseEyes.right,
+        x: baseEyes.right.x + wobXR,
+        yTop: baseEyes.right.yTop + wobYR,
+        z: baseEyes.right.z + wobZR,
+        w: baseEyes.right.w * scR,
+        h: baseEyes.right.h * scR,
+        gazeX: Math.max(-1, Math.min(1, baseEyes.right.gazeX + jitGXR * 0.5)),
+        gazeY: Math.max(-1, Math.min(1, baseEyes.right.gazeY + jitGYR * 0.5)),
+        yaw: 0, pitch: 0, roll: rollR,
+      },
       mouth: {
         ...mouth,
-        openQuad: { ...mouth.openQuad, yaw: 0, pitch: 0 },
-        closedQuad: { ...mouth.closedQuad, yaw: 0, pitch: 0 },
+        openQuad: { ...mouth.openQuad, yaw: 0, pitch: 0, roll: wobRollM },
+        closedQuad: { ...mouth.closedQuad, yaw: 0, pitch: 0, roll: wobRollM },
       },
     };
   }
@@ -134,13 +184,13 @@ function computeEntitySnapshot(t, params, gazeX, gazeY, headX, headY, cursorW) {
   const headLeanZ = -(0.03 + 0.09 * Math.min(1.2, Math.hypot(sx, sy))) * cursorW;
 
   const lT = turnQuadAroundFace(
-    baseEyes.left.x, baseEyes.left.yTop, baseEyes.left.z,
-    baseEyes.left.w, baseEyes.left.h,
+    baseEyes.left.x + wobXL, baseEyes.left.yTop + wobYL, baseEyes.left.z + wobZL,
+    baseEyes.left.w * scL, baseEyes.left.h * scL,
     headYaw, headPitch, headShiftX, headShiftY, headLeanZ
   );
   const rT = turnQuadAroundFace(
-    baseEyes.right.x, baseEyes.right.yTop, baseEyes.right.z,
-    baseEyes.right.w, baseEyes.right.h,
+    baseEyes.right.x + wobXR, baseEyes.right.yTop + wobYR, baseEyes.right.z + wobZR,
+    baseEyes.right.w * scR, baseEyes.right.h * scR,
     headYaw, headPitch, headShiftX, headShiftY, headLeanZ
   );
 
@@ -151,24 +201,26 @@ function computeEntitySnapshot(t, params, gazeX, gazeY, headX, headY, cursorW) {
     x: lT.x,
     yTop: lT.yTop,
     z: lT.z,
-    w: baseEyes.left.w,
-    h: baseEyes.left.h,
+    w: baseEyes.left.w * scL,
+    h: baseEyes.left.h * scL,
     yaw: lT.yaw,
     pitch: lT.pitch,
-    gazeX: baseEyes.left.gazeX * (1 - cursorW) + gxTarget * cursorW,
-    gazeY: baseEyes.left.gazeY * (1 - cursorW) + gyTarget * cursorW,
+    roll: rollL,
+    gazeX: Math.max(-1, Math.min(1, baseEyes.left.gazeX * (1 - cursorW) + gxTarget * cursorW + jitGXL)),
+    gazeY: Math.max(-1, Math.min(1, baseEyes.left.gazeY * (1 - cursorW) + gyTarget * cursorW + jitGYL)),
   };
 
   const right = {
     x: rT.x,
     yTop: rT.yTop,
     z: rT.z,
-    w: baseEyes.right.w,
-    h: baseEyes.right.h,
+    w: baseEyes.right.w * scR,
+    h: baseEyes.right.h * scR,
     yaw: rT.yaw,
     pitch: rT.pitch,
-    gazeX: baseEyes.right.gazeX * (1 - cursorW) + gxTarget * cursorW,
-    gazeY: baseEyes.right.gazeY * (1 - cursorW) + gyTarget * cursorW,
+    roll: rollR,
+    gazeX: Math.max(-1, Math.min(1, baseEyes.right.gazeX * (1 - cursorW) + gxTarget * cursorW + jitGXR)),
+    gazeY: Math.max(-1, Math.min(1, baseEyes.right.gazeY * (1 - cursorW) + gyTarget * cursorW + jitGYR)),
   };
 
   const moT = turnQuadAroundFace(
@@ -189,8 +241,8 @@ function computeEntitySnapshot(t, params, gazeX, gazeY, headX, headY, cursorW) {
       phase: mouth.phase,
       isOpenPhase: mouth.isOpenPhase,
       openAmt: mouth.openAmt,
-      openQuad: { ...mouth.openQuad, ...moT },
-      closedQuad: { ...mouth.closedQuad, ...mcT },
+      openQuad: { ...mouth.openQuad, ...moT, roll: wobRollM },
+      closedQuad: { ...mouth.closedQuad, ...mcT, roll: wobRollM },
     },
   };
 }
@@ -212,7 +264,8 @@ function buildDrawListFromSnapshots(snapshots, params) {
       h: snap.left.h,
       yaw: snap.left.yaw,
       pitch: snap.left.pitch,
-      tex: texMgr.getEyeTexture(snap.left.gazeX, snap.left.gazeY),
+      roll: snap.left.roll || 0,
+      tex: texMgr.getEyeTexture(snap.left.gazeX, snap.left.gazeY, 'L'),
       lumaDepth: 0,
     });
     list.push({
@@ -223,7 +276,8 @@ function buildDrawListFromSnapshots(snapshots, params) {
       h: snap.right.h,
       yaw: snap.right.yaw,
       pitch: snap.right.pitch,
-      tex: texMgr.getEyeTexture(snap.right.gazeX, snap.right.gazeY),
+      roll: snap.right.roll || 0,
+      tex: texMgr.getEyeTexture(snap.right.gazeX, snap.right.gazeY, 'R'),
       lumaDepth: 0,
     });
   }
@@ -237,6 +291,7 @@ function buildDrawListFromSnapshots(snapshots, params) {
       h: cur.mouth.closedQuad.h,
       yaw: cur.mouth.closedQuad.yaw,
       pitch: cur.mouth.closedQuad.pitch,
+      roll: cur.mouth.closedQuad.roll || 0,
       tex: texMgr.mouthClosedTex,
       lumaDepth: 0,
     });
@@ -249,6 +304,7 @@ function buildDrawListFromSnapshots(snapshots, params) {
       h: cur.mouth.openQuad.h,
       yaw: cur.mouth.openQuad.yaw,
       pitch: cur.mouth.openQuad.pitch,
+      roll: cur.mouth.openQuad.roll || 0,
       tex: texMgr.getMouthOpenTexture(cur.mouth.openAmt),
       lumaDepth: params.lumaDepth,
     });
@@ -266,6 +322,7 @@ function buildDrawListFromSnapshots(snapshots, params) {
         h: mk.openQuad.h,
         yaw: mk.openQuad.yaw,
         pitch: mk.openQuad.pitch,
+        roll: mk.openQuad.roll || 0,
         tex: texMgr.getMouthOpenTexture(mk.openAmt),
         lumaDepth: params.lumaDepth,
       });
@@ -278,6 +335,7 @@ function buildDrawListFromSnapshots(snapshots, params) {
         h: mk.closedQuad.h,
         yaw: mk.closedQuad.yaw,
         pitch: mk.closedQuad.pitch,
+        roll: mk.closedQuad.roll || 0,
         tex: texMgr.mouthClosedTex,
         lumaDepth: 0,
       });
@@ -336,11 +394,13 @@ function renderLive(t, params) {
   const N = Math.round(params.trailCount);
   const snaps = new Array(N);
   for (let k = 0; k < N; k++) {
-    const cs = sampleCursorAt(state.liveClock - k * params.dtSlice);
+    const sliceClock = state.liveClock - k * params.dtSlice;
+    const cs = sampleCursorAt(sliceClock);
     snaps[k] = computeEntitySnapshot(
       t - k * params.dtSlice,
       params,
-      cs.gazeX, cs.gazeY, cs.headX, cs.headY, cs.weight
+      cs.gazeX, cs.gazeY, cs.headX, cs.headY, cs.weight,
+      sliceClock
     );
   }
   const head = sampleCursorAt(state.liveClock);
