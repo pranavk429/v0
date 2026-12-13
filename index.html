@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>v0 — Interactive 3D Media Player Trail</title>
+  <meta name="description" content="Move your cursor — the entire 3D face, mouth &amp; Windows Media Player trail tracks you in real time." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="v0 — Interactive 3D Media Player Trail" />
+  <meta property="og:description" content="Move your cursor — the entire 3D face, mouth &amp; Windows Media Player trail tracks you in real time." />
+  <meta property="og:url" content="https://pranavk429.github.io/v0/" />
+  <meta property="og:image" content="https://pranavk429.github.io/v0/preview.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:creator" content="@pranaV__790" />
+  <meta name="twitter:title" content="v0 — Interactive 3D Media Player Trail" />
+  <meta name="twitter:description" content="Move your cursor — the entire 3D face, mouth &amp; Windows Media Player trail tracks you in real time." />
+  <meta name="twitter:image" content="https://pranavk429.github.io/v0/preview.png" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #030487;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: "MS Sans Serif", "Tahoma", "Segoe UI", sans-serif;
+      user-select: none;
+    }
+    #stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      image-rendering: pixelated;
+      cursor: default;
+    }
+    #hud {
+      position: fixed;
+      left: 12px;
+      bottom: 12px;
+      z-index: 20;
+      background: #c0c0c0;
+      border-top: 2px solid #ffffff;
+      border-left: 2px solid #ffffff;
+      border-right: 2px solid #404040;
+      border-bottom: 2px solid #404040;
+      box-shadow: 1px 1px 0 #000000;
+      padding: 4px;
+      font-size: 11px;
+      color: #000000;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 280px;
+    }
+    #hud.hidden { display: none; }
+    .hud-title {
+      background: linear-gradient(90deg, #000080, #1084d0);
+      color: #ffffff;
+      font-weight: 700;
+      padding: 2px 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+    }
+    .hud-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .win-btn {
+      background: #c0c0c0;
+      border-top: 2px solid #ffffff;
+      border-left: 2px solid #ffffff;
+      border-right: 2px solid #404040;
+      border-bottom: 2px solid #404040;
+      padding: 2px 7px;
+      font-size: 11px;
+      cursor: pointer;
+      color: #000000;
+      font-family: inherit;
+    }
+    .win-btn:active {
+      border-top: 2px solid #404040;
+      border-left: 2px solid #404040;
+      border-right: 2px solid #ffffff;
+      border-bottom: 2px solid #ffffff;
+      background: #b0b0b0;
+    }
+    #scrub {
+      flex: 1;
+      accent-color: #000080;
+      height: 14px;
+    }
+    .hud-meta {
+      font-size: 10px;
+      color: #202020;
+      display: flex;
+      justify-content: space-between;
+    }
+    #x-link {
+      position: fixed;
+      right: 12px;
+      bottom: 12px;
+      z-index: 20;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 8px;
+      background: #c0c0c0;
+      border-top: 2px solid #ffffff;
+      border-left: 2px solid #ffffff;
+      border-right: 2px solid #404040;
+      border-bottom: 2px solid #404040;
+      box-shadow: 1px 1px 0 #000000;
+      color: #000000;
+      text-decoration: none;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      transition: background 120ms ease, color 120ms ease;
+    }
+    #x-link:hover {
+      background: #000080;
+      color: #ffffff;
+    }
+    #x-link:active {
+      border-top: 2px solid #404040;
+      border-left: 2px solid #404040;
+      border-right: 2px solid #ffffff;
+      border-bottom: 2px solid #ffffff;
+    }
+    #x-link svg {
+      width: 13px;
+      height: 13px;
+      fill: currentColor;
+      display: block;
+    }
+    #x-link.hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="glcanvas" width="1200" height="1200"></canvas>
+  </div>
+
+  <div id="hud">
+    <div class="hud-title">
+      <span>Media Player — 3D Trail Rebuild</span>
+      <div style="display:flex;gap:2px;">
+        <button class="win-btn" id="btn-fs" title="Toggle Fullscreen (F)" style="padding:0 4px;">□</button>
+        <button class="win-btn" id="btn-hide" title="Hide controls (H)" style="padding:0 4px;">_</button>
+      </div>
+    </div>
+    <div class="hud-row">
+      <button class="win-btn" id="btn-play">Pause</button>
+      <button class="win-btn" id="btn-prev">&lt;</button>
+      <button class="win-btn" id="btn-next">&gt;</button>
+      <input id="scrub" type="range" min="0" max="1.66" step="0.02" value="0" />
+      <span id="time-label" style="min-width:44px;text-align:right;">0.00s</span>
+      <button class="win-btn" id="btn-reset">Reset</button>
+    </div>
+    <div class="hud-meta">
+      <span>Move cursor: entity &amp; mouth chase cursor</span>
+      <span>F: fullscreen · H: hide</span>
+    </div>
+  </div>
+
+  <a id="x-link" href="https://x.com/pranaV__790" target="_blank" rel="noopener noreferrer" title="@pranaV__790 on X" aria-label="Follow @pranaV__790 on X">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+    <span>@pranaV__790</span>
+  </a>
+
+  <script defer src="./src/math.js"></script>
+  <script defer src="./src/textures.js"></script>
+  <script defer src="./src/renderer.js"></script>
+  <script defer src="./src/main.js"></script>
+</body>
+</html>
